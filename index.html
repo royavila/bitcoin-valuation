@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bitcoin: settled value and turnover</title>
+<style>
+  body{font-family:Arial,sans-serif;background:#121212;color:#f7931a;margin:0;padding:16px}
+  main{max-width:520px;margin:0 auto}
+  h1{font-weight:normal;font-size:1.5rem;text-align:center}
+  section{background:#1e1e1e;border-radius:12px;padding:16px;margin-bottom:14px}
+  h2{font-size:1.05rem;font-weight:normal;margin:0 0 10px}
+  .row{display:flex;justify-content:space-between;gap:12px;margin:8px 0;color:#ccc}
+  .row b{color:#fff;text-align:right}
+  .big{font-size:1.9rem;font-weight:bold;color:#fff;text-align:center;margin:8px 0}
+  p,footer{color:#aaa;font-size:.85rem;line-height:1.5}
+  input[type=range]{width:100%;accent-color:#f7931a}
+  button{background:#f7931a;border:0;border-radius:6px;padding:8px 12px;font-weight:bold;cursor:pointer;margin:4px 4px 0 0}
+  canvas{width:100%;height:200px}
+  a{color:#f7931a}
+  #error{color:#ff6b6b}
+</style>
+</head>
+<body>
+<main>
+  <h1>Settled value and turnover</h1>
+  <p id="status" aria-live="polite">Loading data...</p>
+  <p id="error" aria-live="polite"></p>
+
+  <section>
+    <h2>Now</h2>
+    <div class="row"><span>BTC price</span><b id="price">–</b></div>
+    <div class="row"><span>Value settled, last 365 days</span><b id="settled">–</b></div>
+    <div class="row"><span>Coins in existence</span><b id="coins">–</b></div>
+    <div class="row"><span>Turnover (settled ÷ average market value)</span><b id="turn">–</b></div>
+    <div class="row"><span>Settled ÷ today's market value</span><b id="turnNow">–</b></div>
+    <p>Price = settled ÷ (turnover × coins). With turnover taken from today's price, this only returns today's price.</p>
+  </section>
+
+  <section>
+    <h2>Scenario: choose a turnover</h2>
+    <label for="slider">Turnover: <b id="chosen">–</b> times a year</label>
+    <input id="slider" type="range" min="0.5" max="20" step="0.1" value="5" disabled>
+    <button id="avg1" disabled>Past year</button><button id="avg5" disabled>5-year average</button>
+    <div class="big" id="implied">–</div>
+    <div class="row"><span>Satoshis per 1 USD at that price</span><b id="sats">–</b></div>
+    <p>A what-if, not a forecast. It assumes settled value stays at the past year's level.</p>
+  </section>
+
+  <section>
+    <h2>Turnover history (365-day rolling)</h2>
+    <canvas id="chart" width="960" height="400" role="img" aria-label="Line chart of rolling yearly turnover"></canvas>
+    <div class="row"><span id="from"></span><span id="to"></span></div>
+  </section>
+
+  <footer>
+    Settled value and price history: <a href="https://www.blockchain.com/explorer/charts/estimated-transaction-volume-usd">Blockchain.com</a> (estimated, excludes change).
+    Live price: <a href="https://www.coingecko.com/">CoinGecko</a>. Past coin supply is approximated from the block reward.
+    Other providers give different figures. For fun only, not investment advice.
+    <br><a href="https://royavila.github.io/sats-bitcoin/">Back to the satoshi converter</a>
+  </footer>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const DAY = 86400;
+const DATA_URL = 'https://raw.githubusercontent.com/royavila/bitcoin-valuation/main/data.json';
+let price, supply, settled, series = [];
+
+async function getJSON(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(r.status + ' from ' + new URL(url).host);
+  return r.json();
+}
+// Approximate coins created per day in each reward period
+function supplyOn(day, today) {
+  const halving2024 = Date.UTC(2024, 3, 20) / 864e5, halving2020 = Date.UTC(2020, 4, 11) / 864e5;
+  let s = supply;
+  for (let d = today; d > day; d--) s -= d > halving2024 ? 450 : d > halving2020 ? 900 : 1800;
+  return s;
+}
+
+function buildSeries(volume, prices) {
+  const today = Math.floor(Date.now() / 864e5);
+  const days = [...volume.keys()].filter(d => d < today && prices.get(d) > 0).sort((a, b) => a - b);
+  const out = [];
+  let start = 0, vol = 0, cap = 0;
+  const caps = days.map(d => prices.get(d) * supplyOn(d, today));
+  days.forEach((d, i) => {
+    vol += volume.get(d); cap += caps[i];
+    while (days[start] <= d - 365) { vol -= volume.get(days[start]); cap -= caps[start]; start++; }
+    const n = i - start + 1;
+    // Only keep windows that are close to a full year
+    if (n >= 350) {
+      const yearly = vol * 365 / n;
+      out.push({ day: d, settled: yearly, turnover: yearly / (cap / n) });
+    }
+  });
+  return out;
+}
+
+const money = v => '$' + (v >= 1e12 ? (v / 1e12).toFixed(2) + ' trillion' : Math.round(v).toLocaleString('en-US'));
+
+function render() {
+  if (!series.length || !price || !supply) return;
+  $('price').textContent = money(price);
+  $('settled').textContent = money(settled);
+  $('coins').textContent = (supply / 1e6).toFixed(2) + ' million';
+  $('turn').textContent = series.at(-1).turnover.toFixed(2);
+  $('turnNow').textContent = (settled / (price * supply)).toFixed(2);
+  scenario();
+}
+
+function scenario() {
+  const t = Number($('slider').value), p = settled / (t * supply);
+  $('chosen').textContent = t.toFixed(1);
+  $('implied').textContent = money(p) + ' per BTC';
+  $('sats').textContent = Math.round(1e8 / p).toLocaleString('en-US');
+}
+
+function draw() {
+  const c = $('chart'), g = c.getContext('2d');
+  const values = series.map(s => s.turnover);
+  const max = Math.max(...values) * 1.1;
+  g.clearRect(0, 0, c.width, c.height);
+  g.font = '24px Arial';
+  for (let i = 0; i <= 4; i++) {
+    const y = 370 - i * 85;
+    g.strokeStyle = '#333'; g.beginPath(); g.moveTo(70, y); g.lineTo(950, y); g.stroke();
+    g.fillStyle = '#aaa'; g.fillText((max * i / 4).toFixed(1), 8, y + 8);
+  }
+  g.strokeStyle = '#f7931a'; g.lineWidth = 3; g.beginPath();
+  values.forEach((v, i) => {
+    const x = 70 + 880 * i / Math.max(1, values.length - 1), y = 370 - 340 * v / max;
+    i ? g.lineTo(x, y) : g.moveTo(x, y);
+  });
+  g.stroke(); g.lineWidth = 1;
+  const date = d => new Date(d * 864e5).toISOString().slice(0, 10);
+  $('from').textContent = date(series[0].day);
+  $('to').textContent = date(series.at(-1).day);
+}
+
+async function loadHistory() {
+  try {
+    const d = await getJSON(DATA_URL);
+    const toMap = values => new Map(values.map(v => [Math.floor(v.x / DAY), v.y]));
+    const volume = toMap(d.volume), prices = toMap(d.price);
+    supply = d.totalbc / 1e8;
+    series = buildSeries(volume, prices);
+    if (!series.length) throw new Error('not enough daily data for a full year');
+    settled = series.at(-1).settled;
+    price = price || prices.get(Math.max(...prices.keys()));
+    ['slider', 'avg1', 'avg5'].forEach(id => $(id).disabled = false);
+    $('slider').value = series.at(-1).turnover;
+    render(); draw();
+    $('status').textContent = 'Data through ' + $('to').textContent + '.';
+    $('error').textContent = '';
+    setTimeout(loadHistory, 6 * 3600 * 1000);
+  } catch (e) {
+    console.error(e);
+    $('status').textContent = '';
+    $('error').textContent = 'Could not load history: ' + e.message + '. Retrying in 5 minutes.';
+    setTimeout(loadHistory, 300 * 1000);
+  }
+}
+
+// The next request is scheduled only after this one finishes, so failures never pile up
+async function loadPrice() {
+  try {
+    const d = await getJSON('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd');
+    price = d.bitcoin.usd;
+    render();
+  } catch (e) {
+    console.error(e);
+  } finally {
+    setTimeout(loadPrice, 60 * 1000);
+  }
+}
+
+$('slider').addEventListener('input', scenario);
+$('avg1').addEventListener('click', () => { $('slider').value = series.at(-1).turnover; scenario(); });
+$('avg5').addEventListener('click', () => {
+  const last = series.slice(-1826);
+  $('slider').value = last.reduce((a, s) => a + s.turnover, 0) / last.length;
+  scenario();
+});
+
+loadPrice();
+loadHistory();
+</script>
+</body>
+</html>
