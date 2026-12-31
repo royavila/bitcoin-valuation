@@ -34,21 +34,32 @@
   a{color:var(--accent)}
   footer{color:var(--muted);font-size:.82rem;text-align:center}
   #error{color:#ff7b7b}
+  select{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;margin:4px 0 8px}
+  .listen{text-align:left}
 </style>
 </head>
 <body>
 <main>
   <header>
-    <h1>Bitcoin: Price vs. Network Use</h1>
+    <h1>Bitcoin: price vs. network use</h1>
     <p>How does bitcoin's market value compare with the dollars sent across its blockchain?</p>
     <p id="status" aria-live="polite">Loading data...</p>
     <p id="error" aria-live="polite"></p>
   </header>
 
+  <section class="listen" id="listen">
+    <label for="voice">Read aloud voice</label>
+    <select id="voice"></select>
+    <label for="rate">Speed</label>
+    <select id="rate"><option value="0.85">Slower</option><option value="1" selected>Normal</option><option value="1.2">Faster</option></select>
+    <button id="play">▶ Read aloud</button><button id="pause" disabled>Pause</button><button id="stop" disabled>Stop</button>
+    <p class="muted" id="voiceNote" aria-live="polite">Voices come from your device.</p>
+  </section>
+
   <section>
     <h2><span>1</span>Where things stand</h2>
     <div class="tiles">
-      <div class="tile"><small>BTC price now</small><b id="price">–</b><em>Live from CoinGecko</em></div>
+      <div class="tile"><small>BTC price now</small><b id="price">–</b><em id="priceTime">Waiting for CoinGecko...</em></div>
       <div class="tile"><small>Value settled in a year</small><b id="settled">–</b><em>Estimated dollars sent on the blockchain</em></div>
       <div class="tile"><small>Coins in existence</small><b id="coins">–</b><em>Estimated</em></div>
       <div class="tile"><small>Turnover, past year</small><b id="turn">–</b><em>Settled value ÷ average market value</em></div>
@@ -113,7 +124,7 @@
 const $ = id => document.getElementById(id);
 const DAY = 86400;
 const DATA_URL = 'https://raw.githubusercontent.com/royavila/bitcoin-valuation/main/data.json';
-let price, supply, settled, series = [];
+let price, priceAt, supply, settled, series = [];
 
 async function getJSON(url) {
   const r = await fetch(url);
@@ -219,9 +230,12 @@ async function loadPrice() {
   try {
     const d = await getJSON('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd');
     price = d.bitcoin.usd;
+    priceAt = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+    $('priceTime').textContent = 'CoinGecko, updated at ' + priceAt;
     render();
   } catch (e) {
     console.error(e);
+    $('priceTime').textContent = priceAt ? 'Not updating. Last CoinGecko price at ' + priceAt : 'Live price unavailable. Showing a saved daily price.';
   } finally {
     setTimeout(loadPrice, 60 * 1000);
   }
@@ -230,6 +244,79 @@ async function loadPrice() {
 $('slider').addEventListener('input', scenario);
 $('avg1').addEventListener('click', () => { $('slider').value = series.at(-1).turnover; scenario(); });
 $('avg5').addEventListener('click', () => { $('slider').value = fiveYear(); scenario(); });
+
+// Read aloud, using the voices installed on the visitor's device
+const synth = window.speechSynthesis;
+let voices = [], run = 0;
+
+// Browsers don't report gender, so UK female voices are recognised by name
+const ukFemale = v => /en[-_]GB/i.test(v.lang) && /female|sonia|libby|maisie|hazel|susan|serena|kate|martha|stephanie/i.test(v.name) && !/\bmale\b/i.test(v.name);
+
+function listVoices() {
+  const chosen = $('voice').value;
+  let saved = '';
+  try { saved = localStorage.getItem('voice') || ''; } catch (e) {}
+  voices = synth.getVoices().filter(v => /^en/i.test(v.lang));
+  const best = voices.find(ukFemale) || voices.find(v => /en[-_]GB/i.test(v.lang)) || voices[0];
+  $('voice').replaceChildren(...voices.map(v => new Option(v.name + ' (' + v.lang + ')', v.name)));
+  const want = [chosen, saved, best && best.name].find(n => voices.some(v => v.name === n));
+  if (want) $('voice').value = want;
+  $('voiceNote').textContent = voices.some(ukFemale) ? 'Voices come from your device.' : 'No UK female voice was recognised on this device. Pick any voice from the list.';
+}
+
+// Short pieces, because some browsers cut off long speech
+function pieces() {
+  const parts = [];
+  document.querySelectorAll('main header h1, main section:not(#listen) :is(h2, p, li, .tile, .result)').forEach(el => {
+    if (el.closest('li') && el.tagName !== 'LI') return;
+    if (el.closest('.result, .tile') && !el.matches('.result, .tile')) return;
+    const copy = el.cloneNode(true);
+    copy.querySelectorAll('h2 > span').forEach(n => n.remove());
+    if (el.matches('.tile, .result')) copy.querySelectorAll('small, b, em, div').forEach(n => n.append('. '));
+    const text = copy.textContent.replace(/÷/g, ' divided by ').replace(/\s+/g, ' ').replace(/([.?!:])\s*\./g, '$1').trim();
+    parts.push(...(text.match(/.+?(?:[.?!](?=\s|$)|$)/g) || []));
+  });
+  return parts.map(t => t.trim()).filter(Boolean);
+}
+
+function buttons(on) {
+  $('pause').disabled = $('stop').disabled = !on;
+  $('pause').textContent = 'Pause';
+}
+
+function stop() { run++; synth.cancel(); buttons(false); }
+
+function play() {
+  stop();
+  const mine = run, parts = pieces(), voice = voices.find(v => v.name === $('voice').value);
+  const next = i => {
+    if (mine !== run) return;
+    if (i >= parts.length) return buttons(false);
+    const u = new SpeechSynthesisUtterance(parts[i]);
+    if (voice) { u.voice = voice; u.lang = voice.lang; } else u.lang = 'en-GB';
+    u.rate = Number($('rate').value);
+    u.onend = u.onerror = () => next(i + 1);
+    synth.speak(u);
+  };
+  buttons(true);
+  next(0);
+}
+
+if (synth) {
+  listVoices();
+  synth.addEventListener('voiceschanged', listVoices);
+  $('play').addEventListener('click', play);
+  $('stop').addEventListener('click', stop);
+  $('pause').addEventListener('click', () => {
+    const resume = $('pause').textContent === 'Resume';
+    resume ? synth.resume() : synth.pause();
+    $('pause').textContent = resume ? 'Pause' : 'Resume';
+  });
+  $('voice').addEventListener('change', () => { stop(); try { localStorage.setItem('voice', $('voice').value); } catch (e) {} });
+  window.addEventListener('pagehide', stop);
+} else {
+  $('listen').hidden = true;
+}
 
 loadPrice();
 loadHistory();
