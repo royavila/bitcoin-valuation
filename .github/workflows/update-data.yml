@@ -12,31 +12,56 @@ jobs:
   update:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Download data
         run: |
           python3 - <<'PY'
-          import json, urllib.request
+          import csv, io, json, os, time, urllib.request
+          from datetime import datetime, timezone
 
-          def get(url):
-              req = urllib.request.Request(url, headers={"User-Agent": "sats-bitcoin"})
-              with urllib.request.urlopen(req, timeout=60) as r:
-                  return json.load(r)
+          def fetch(url):
+              for attempt in range(5):
+                  try:
+                      req = urllib.request.Request(url, headers={"User-Agent": "bitcoin-valuation"})
+                      with urllib.request.urlopen(req, timeout=60) as r:
+                          return r.read().decode()
+                  except Exception as e:
+                      print(f"Attempt {attempt + 1} failed for {url}: {e}")
+                      if attempt == 4:
+                          raise
+                      time.sleep(30 * (attempt + 1))
 
-          def chart(name):
-              url = f"https://api.blockchain.info/charts/{name}?timespan=6years&sampled=false&format=json"
-              values = get(url)["values"]
-              if len(values) < 1000:
+          def chart(name, span, minimum):
+              url = f"https://api.blockchain.info/charts/{name}?timespan={span}&sampled=false&format=json"
+              values = json.loads(fetch(url))["values"]
+              if len(values) < minimum:
                   raise SystemExit(f"{name}: only {len(values)} points")
               return values
 
+          # Older prices: Coin Metrics free file on GitHub
+          prices = {}
+          text = fetch("https://raw.githubusercontent.com/coinmetrics/data/master/csv/btc.csv")
+          for row in csv.DictReader(io.StringIO(text)):
+              if row["PriceUSD"] and row["time"] >= "2020":
+                  day = datetime.fromisoformat(row["time"][:10]).replace(tzinfo=timezone.utc)
+                  prices[int(day.timestamp())] = float(row["PriceUSD"])
+
+          # Keep prices saved by earlier runs
+          if os.path.exists("data.json"):
+              with open("data.json") as f:
+                  prices.update({v["x"]: v["y"] for v in json.load(f)["price"]})
+
+          # Recent prices: the last year from Blockchain.com
+          prices.update({v["x"]: v["y"] for v in chart("market-price", "1year", 300)})
+
           data = {
-              "volume": chart("estimated-transaction-volume-usd"),
-              "price": chart("market-price"),
-              "totalbc": get("https://blockchain.info/q/totalbc"),
+              "volume": chart("estimated-transaction-volume-usd", "6years", 1000),
+              "price": [{"x": x, "y": y} for x, y in sorted(prices.items())],
+              "totalbc": int(fetch("https://blockchain.info/q/totalbc")),
           }
           with open("data.json", "w") as f:
               json.dump(data, f, separators=(",", ":"))
+          print("Saved", len(data["volume"]), "volume days and", len(data["price"]), "price days")
           PY
       - name: Save data
         run: |
