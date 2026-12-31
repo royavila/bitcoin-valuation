@@ -3,54 +3,100 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bitcoin: settled value and turnover</title>
+<title>Bitcoin: price vs. network use</title>
 <style>
-  body{font-family:Arial,sans-serif;background:#121212;color:#f7931a;margin:0;padding:16px}
-  main{max-width:520px;margin:0 auto}
-  h1{font-weight:normal;font-size:1.5rem;text-align:center}
-  section{background:#1e1e1e;border-radius:12px;padding:16px;margin-bottom:14px}
-  h2{font-size:1.05rem;font-weight:normal;margin:0 0 10px}
-  .row{display:flex;justify-content:space-between;gap:12px;margin:8px 0;color:#ccc}
-  .row b{color:#fff;text-align:right}
-  .big{font-size:1.9rem;font-weight:bold;color:#fff;text-align:center;margin:8px 0}
-  p,footer{color:#aaa;font-size:.85rem;line-height:1.5}
-  input[type=range]{width:100%;accent-color:#f7931a}
-  button{background:#f7931a;border:0;border-radius:6px;padding:8px 12px;font-weight:bold;cursor:pointer;margin:4px 4px 0 0}
-  canvas{width:100%;height:200px}
-  a{color:#f7931a}
-  #error{color:#ff6b6b}
+  :root{--bg:#0f1115;--card:#191c23;--line:#2a2f3a;--text:#eef0f4;--muted:#a3aab8;--accent:#f7931a}
+  *{box-sizing:border-box}
+  body{font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;background:var(--bg);color:var(--text);margin:0;padding:20px 14px;line-height:1.55}
+  main{max-width:760px;margin:0 auto}
+  header{text-align:center;margin-bottom:22px}
+  h1{font-size:clamp(1.6rem,5vw,2.2rem);margin:0 0 6px}
+  header p,.muted{color:var(--muted);margin:4px 0;font-size:.92rem}
+  h2{font-size:1.15rem;margin:0 0 12px;display:flex;gap:10px;align-items:center}
+  h2 span{background:var(--accent);color:#111;border-radius:50%;width:28px;height:28px;display:grid;place-items:center;font-size:.9rem;flex:none}
+  section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;margin-bottom:16px}
+  .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+  .tile{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .tile small{display:block;color:var(--muted)}
+  .tile b{display:block;font-size:1.7rem}
+  .tile em{display:block;color:var(--muted);font-style:normal;font-size:.82rem}
+  .result{text-align:center;border:2px solid var(--accent);border-radius:14px;padding:16px;margin:16px 0}
+  .result b{display:block;font-size:clamp(2rem,9vw,3rem);color:var(--accent);line-height:1.2}
+  #gap{font-weight:600}
+  .steps{padding-left:20px;margin:12px 0}
+  .steps li{margin-bottom:6px}
+  input[type=range]{width:100%;accent-color:var(--accent);height:32px}
+  button{background:transparent;color:var(--accent);border:1px solid var(--accent);border-radius:999px;padding:8px 14px;font:inherit;font-size:.9rem;cursor:pointer;margin:4px 6px 0 0}
+  button:hover:enabled{background:var(--accent);color:#111}
+  button:disabled{opacity:.4}
+  .note{border-left:3px solid var(--accent);padding-left:12px;color:var(--muted);font-size:.9rem}
+  svg{width:100%;height:auto;display:block}
+  a{color:var(--accent)}
+  footer{color:var(--muted);font-size:.82rem;text-align:center}
+  #error{color:#ff7b7b}
 </style>
 </head>
 <body>
 <main>
-  <h1>Settled value and turnover</h1>
-  <p id="status" aria-live="polite">Loading data...</p>
-  <p id="error" aria-live="polite"></p>
+  <header>
+    <h1>Bitcoin: Price vs. Network Use</h1>
+    <p>How does bitcoin's market value compare with the dollars sent across its blockchain?</p>
+    <p id="status" aria-live="polite">Loading data...</p>
+    <p id="error" aria-live="polite"></p>
+  </header>
 
   <section>
-    <h2>Now</h2>
-    <div class="row"><span>BTC price</span><b id="price">–</b></div>
-    <div class="row"><span>Value settled, last 365 days</span><b id="settled">–</b></div>
-    <div class="row"><span>Coins in existence</span><b id="coins">–</b></div>
-    <div class="row"><span>Turnover (settled ÷ average market value)</span><b id="turn">–</b></div>
-    <div class="row"><span>Settled ÷ today's market value</span><b id="turnNow">–</b></div>
-    <p>Price = settled ÷ (turnover × coins). With turnover taken from today's price, this only returns today's price.</p>
+    <h2><span>1</span>Where things stand</h2>
+    <div class="tiles">
+      <div class="tile"><small>BTC price now</small><b id="price">–</b><em>Live from CoinGecko</em></div>
+      <div class="tile"><small>Value settled in a year</small><b id="settled">–</b><em>Estimated dollars sent on the blockchain</em></div>
+      <div class="tile"><small>Coins in existence</small><b id="coins">–</b><em>Estimated</em></div>
+      <div class="tile"><small>Turnover, past year</small><b id="turn">–</b><em>Settled value ÷ average market value</em></div>
+      <div class="tile"><small>Turnover at today's price</small><b id="turnNow">–</b><em>Settled value ÷ market value now</em></div>
+    </div>
   </section>
 
   <section>
-    <h2>Scenario: choose a turnover</h2>
+    <h2><span>2</span>Try a turnover</h2>
+    <p><b>Turnover</b> is how many times a year the network moves its own total value. Pick a number to ask: <em>what price would match the past year's use?</em></p>
     <label for="slider">Turnover: <b id="chosen">–</b> times a year</label>
-    <input id="slider" type="range" min="0.5" max="20" step="0.1" value="5" disabled>
-    <button id="avg1" disabled>Past year</button><button id="avg5" disabled>5-year average</button>
-    <div class="big" id="implied">–</div>
-    <div class="row"><span>Satoshis per 1 USD at that price</span><b id="sats">–</b></div>
-    <p>A what-if, not a forecast. It assumes settled value stays at the past year's level.</p>
+    <input id="slider" type="range" min="0.5" max="6" step="0.01" value="2" disabled>
+    <button id="avg1" disabled>Past-year turnover</button><button id="avg5" disabled>5-year average</button>
+    <div class="result" aria-live="polite">
+      <small class="muted">Matching price per bitcoin</small>
+      <b id="implied">–</b>
+      <div id="gap"></div>
+      <div class="muted"><span id="sats">–</span> satoshis per 1 USD at that price</div>
+    </div>
+    <ol class="steps">
+      <li>In the past year, about <b id="s1">–</b> was settled.</li>
+      <li>If that was <b id="s2">–</b> times the value of all coins, all coins together would be worth <b id="s3">–</b>.</li>
+      <li>Divided by <b id="s4">–</b> coins, that is <b id="s5">–</b> each.</li>
+    </ol>
+    <p>A <b>lower</b> turnover gives a <b>higher</b> price, and a higher turnover gives a lower price.</p>
+    <p class="note">The past-year turnover gives roughly that year's average price, not a current fair value. This is a what-if, not a forecast.</p>
   </section>
 
   <section>
-    <h2>Turnover history (365-day rolling)</h2>
-    <canvas id="chart" width="960" height="400" role="img" aria-label="Line chart of rolling yearly turnover"></canvas>
-    <div class="row"><span id="from"></span><span id="to"></span></div>
+    <h2><span>3</span>Turnover over time</h2>
+    <p class="muted">Each point covers the 365 days before it. The dashed line is the 5-year average.</p>
+    <div id="chart"></div>
+  </section>
+
+  <section>
+    <h2><span>4</span>How to read this</h2>
+    <p><b>Turnover below its history:</b> market value is high compared with network use.</p>
+    <p><b>Turnover above its history:</b> market value is low compared with network use.</p>
+    <p><b>Why the two turnovers differ:</b> the past-year figure uses the year's average price. The "today" figure uses the current price, so it jumps when the price moves quickly.</p>
+    <p><b>What it can't tell you:</b></p>
+    <ul>
+      <li>Where the price is going, or what it should be.</li>
+      <li>Today's turnover only gives back today's price.</li>
+      <li>Settled value is an estimate, and providers differ widely.</li>
+      <li>Most exchange and ETF share trading happens off the blockchain.</li>
+      <li>Settled value in dollars tends to rise and fall with the price.</li>
+    </ul>
+    <p class="note">For discussion: what turnover do you think is reasonable, and why?</p>
   </section>
 
   <footer>
@@ -60,6 +106,7 @@
     Other providers give different figures. For fun only, not investment advice.
     <br><a href="https://royavila.github.io/sats-bitcoin/">Back to the satoshi converter</a>
   </footer>
+
 </main>
 
 <script>
@@ -101,6 +148,7 @@ function buildSeries(volume, prices) {
 }
 
 const money = v => '$' + (v >= 1e12 ? (v / 1e12).toFixed(2) + ' trillion' : Math.round(v).toLocaleString('en-US'));
+const fiveYear = () => { const l = series.slice(-1826); return l.reduce((a, s) => a + s.turnover, 0) / l.length; };
 
 function render() {
   if (!series.length || !price || !supply) return;
@@ -114,31 +162,32 @@ function render() {
 
 function scenario() {
   const t = Number($('slider').value), p = settled / (t * supply);
-  $('chosen').textContent = t.toFixed(1);
-  $('implied').textContent = money(p) + ' per BTC';
+  const diff = Math.round((p / price - 1) * 100);
+  $('chosen').textContent = $('s2').textContent = t.toFixed(2);
+  $('implied').textContent = $('s5').textContent = money(p);
+  $('gap').textContent = diff === 0 ? "About the same as today's price" : Math.abs(diff) + '% ' + (diff > 0 ? 'above' : 'below') + " today's price";
   $('sats').textContent = Math.round(1e8 / p).toLocaleString('en-US');
+  $('s1').textContent = money(settled);
+  $('s3').textContent = money(settled / t);
+  $('s4').textContent = (supply / 1e6).toFixed(2) + ' million';
 }
 
 function draw() {
-  const c = $('chart'), g = c.getContext('2d');
   const values = series.map(s => s.turnover);
-  const max = Math.max(...values) * 1.1;
-  g.clearRect(0, 0, c.width, c.height);
-  g.font = '24px Arial';
-  for (let i = 0; i <= 4; i++) {
-    const y = 370 - i * 85;
-    g.strokeStyle = '#333'; g.beginPath(); g.moveTo(70, y); g.lineTo(950, y); g.stroke();
-    g.fillStyle = '#aaa'; g.fillText((max * i / 4).toFixed(1), 8, y + 8);
+  const max = Math.ceil(Math.max(...values) * 1.1), avg = fiveYear();
+  const x = i => 40 + 550 * i / Math.max(1, values.length - 1), y = v => 250 - 235 * v / max;
+  let out = '';
+  for (let v = 0; v <= max; v++) {
+    out += `<line x1="40" x2="590" y1="${y(v)}" y2="${y(v)}" stroke="#2a2f3a"/><text x="14" y="${y(v) + 5}">${v}</text>`;
   }
-  g.strokeStyle = '#f7931a'; g.lineWidth = 3; g.beginPath();
-  values.forEach((v, i) => {
-    const x = 70 + 880 * i / Math.max(1, values.length - 1), y = 370 - 340 * v / max;
-    i ? g.lineTo(x, y) : g.moveTo(x, y);
+  series.forEach((s, i) => {
+    const date = new Date(s.day * 864e5);
+    if (date.getUTCMonth() === 0 && date.getUTCDate() === 1) out += `<text x="${x(i)}" y="274" text-anchor="middle">${date.getUTCFullYear()}</text>`;
   });
-  g.stroke(); g.lineWidth = 1;
-  const date = d => new Date(d * 864e5).toISOString().slice(0, 10);
-  $('from').textContent = date(series[0].day);
-  $('to').textContent = date(series.at(-1).day);
+  out += `<line x1="40" x2="590" y1="${y(avg)}" y2="${y(avg)}" stroke="#a3aab8" stroke-dasharray="6 5"/>`;
+  out += `<polyline fill="none" stroke="#f7931a" stroke-width="3" points="${values.map((v, i) => x(i) + ',' + y(v)).join(' ')}"/>`;
+  out += `<circle cx="590" cy="${y(values.at(-1))}" r="5" fill="#f7931a"/>`;
+  $('chart').innerHTML = `<svg viewBox="0 0 600 282" role="img" aria-label="Yearly turnover: now ${values.at(-1).toFixed(2)}, 5-year average ${avg.toFixed(2)}" fill="#a3aab8" font-size="22">${out}</svg>`;
 }
 
 async function loadHistory() {
@@ -154,7 +203,7 @@ async function loadHistory() {
     ['slider', 'avg1', 'avg5'].forEach(id => $(id).disabled = false);
     $('slider').value = series.at(-1).turnover;
     render(); draw();
-    $('status').textContent = 'Data through ' + $('to').textContent + '.';
+    $('status').textContent = 'Settled data through ' + new Date(series.at(-1).day * 864e5).toISOString().slice(0, 10) + '.';
     $('error').textContent = '';
     setTimeout(loadHistory, 6 * 3600 * 1000);
   } catch (e) {
@@ -180,11 +229,7 @@ async function loadPrice() {
 
 $('slider').addEventListener('input', scenario);
 $('avg1').addEventListener('click', () => { $('slider').value = series.at(-1).turnover; scenario(); });
-$('avg5').addEventListener('click', () => {
-  const last = series.slice(-1826);
-  $('slider').value = last.reduce((a, s) => a + s.turnover, 0) / last.length;
-  scenario();
-});
+$('avg5').addEventListener('click', () => { $('slider').value = fiveYear(); scenario(); });
 
 loadPrice();
 loadHistory();
