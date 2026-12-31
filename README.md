@@ -16,9 +16,9 @@ Using a turnover taken from today's price only returns today's price. The slider
 
 ## Data
 
-- Settled value, recent prices and coin supply: [Blockchain.com](https://www.blockchain.com/explorer/charts), saved daily to `data.json` by GitHub Actions
+- Settled value and coin supply: [Blockchain.com](https://www.blockchain.com/explorer/charts), saved daily to `data.json` by GitHub Actions
 - Older prices: [Coin Metrics](https://coinmetrics.io/), [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)
-- Live price: [CoinGecko](https://www.coingecko.com/)
+- Recent and live prices: [CoinGecko](https://www.coingecko.com/)
 
 Past coin supply is approximated from the block reward. Other data providers give different settled values.
 
