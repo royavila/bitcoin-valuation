@@ -42,6 +42,8 @@ jobs:
           prices = {}
           text = fetch("https://raw.githubusercontent.com/coinmetrics/data/master/csv/btc.csv")
           for row in csv.DictReader(io.StringIO(text)):
+              if row["SplyCur"]:
+                  coins, coin_day = float(row["SplyCur"]), row["time"][:10]
               if row["PriceUSD"] and row["time"] >= "2020":
                   day = datetime.fromisoformat(row["time"][:10]).replace(tzinfo=timezone.utc)
                   prices[int(day.timestamp())] = float(row["PriceUSD"])
@@ -58,10 +60,14 @@ jobs:
               raise SystemExit(f"CoinGecko: only {len(recent)} points")
           prices.update({int(ms // 86400000) * 86400: p for ms, p in recent})
 
+          # About 450 new coins a day until the next halving (expected 2028)
+          since = datetime.now(timezone.utc).date() - datetime.fromisoformat(coin_day).date()
+          totalbc = round((coins + 450 * since.days) * 1e8)
+
           data = {
               "volume": chart("estimated-transaction-volume-usd", "6years", 1000),
               "price": [{"x": x, "y": y} for x, y in sorted(prices.items())],
-              "totalbc": int(fetch("https://blockchain.info/q/totalbc")),
+              "totalbc": totalbc,
           }
           with open("data.json", "w") as f:
               json.dump(data, f, separators=(",", ":"))
