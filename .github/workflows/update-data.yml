@@ -51,8 +51,12 @@ jobs:
               with open("data.json") as f:
                   prices.update({v["x"]: v["y"] for v in json.load(f)["price"]})
 
-          # Recent prices: the last year from Blockchain.com
-          prices.update({v["x"]: v["y"] for v in chart("market-price", "1year", 300)})
+          # Recent prices: the last year from CoinGecko
+          url = "https://api.coingecko.com/api/v3/coins/bitcoin/market_chart?vs_currency=usd&days=365&interval=daily"
+          recent = json.loads(fetch(url))["prices"]
+          if len(recent) < 300:
+              raise SystemExit(f"CoinGecko: only {len(recent)} points")
+          prices.update({int(ms // 86400000) * 86400: p for ms, p in recent})
 
           data = {
               "volume": chart("estimated-transaction-volume-usd", "6years", 1000),
